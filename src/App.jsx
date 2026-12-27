@@ -629,9 +629,9 @@ export default function App() {
         const lista = Array.isArray(json) ? json : json.medicamentos;
         if (ativo && Array.isArray(lista) && lista.length > 0) {
           setMedicamentos(lista);
-          setFonteDados('api');
+          setFonteDados(json.verificado ? 'api' : 'demo');
           setAtualizadoEm(
-            json.atualizadoEm || new Date().toLocaleDateString('pt-PT')
+            json.atualizadoEm || null
           );
         }
       } catch {

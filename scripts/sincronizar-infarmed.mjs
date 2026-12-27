@@ -1,101 +1,47 @@
+// Atualiza os preços a partir de um CSV obtido da base de dados cedida pelo Infarmed.
+// Colunas esperadas: cnp;preco_rg;preco_re
 import fs from 'node:fs';
-import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = (process.env.SUPABASE_URL || '').trim();
-const supabaseKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-const snsApiUrl = (process.env.SNS_DATASET_API_URL || '').trim();
+const url = (process.env.SUPABASE_URL || '').trim();
+const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+const ficheiro = process.argv[2] || 'dados/infarmed_remoto.csv';
 
-if (!supabaseUrl || !supabaseKey) {
-  console.error('❌ Define SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY nos Secrets.');
-  process.exit(1);
+if (!fs.existsSync(ficheiro)) {
+  console.log('Sem ficheiro do Infarmed. Nada foi alterado.');
+  process.exit(0);
+}
+if (!url || !key) throw new Error('Faltam SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY.');
+
+const preco = (v) => {
+  const t = String(v ?? '').replace(/[€\s]/g, '').replace(',', '.');
+  const n = Number(t);
+  return t && Number.isFinite(n) && n > 0 ? n : null;
+};
+
+const linhas = fs.readFileSync(ficheiro, 'utf-8').replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+const cab = linhas[0].split(';').map((h) => h.trim().toLowerCase());
+for (const c of ['cnp', 'preco_rg', 'preco_re']) {
+  if (!cab.includes(c)) throw new Error(`Falta a coluna "${c}" no CSV.`);
 }
 
-const supabase = createClient(supabaseUrl, supabaseKey);
+const supabase = createClient(url, key);
+let feitos = 0;
+for (const linha of linhas.slice(1)) {
+  const cols = linha.split(';').map((c) => c.trim());
+  const r = Object.fromEntries(cab.map((h, i) => [h, cols[i]]));
+  const rg = preco(r.preco_rg);
+  const re = preco(r.preco_re);
+  if (!r.cnp || rg === null || re === null) continue;
 
-function parsePreco(valor) {
-  if (valor === null || valor === undefined || valor === '') return null;
-  const limpo = String(valor).trim().replace('€', '').replace(/\s+/g, '').replace(',', '.');
-  const num = Number(limpo);
-  return Number.isFinite(num) ? num : null;
+  // Só atualiza medicamentos que já existem
+  const { data, error } = await supabase
+    .from('medicamentos')
+    .update({ preco_rg: rg, preco_re: re, fonte: 'infarmed', atualizado_em: new Date().toISOString() })
+    .eq('cnp', r.cnp)
+    .select('cnp');
+  if (error) throw new Error(`CNP ${r.cnp}: ${error.message}`);
+  feitos += data.length;
 }
-
-function parseCSVRemoto(ficheiro) {
-  if (!fs.existsSync(ficheiro)) return [];
-  const bruto = fs.readFileSync(ficheiro, 'utf-8').replace(/^\uFEFF/, '').trim();
-  if (!bruto || bruto.startsWith('<!DOCTYPE') || bruto.startsWith('<html')) {
-    console.warn('⚠️ A fonte remota devolveu HTML em vez de CSV; a ignorar.');
-    return [];
-  }
-
-  const linhas = bruto.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  if (linhas.length < 2) return [];
-
-  const sep = linhas[0].includes(';') ? ';' : ',';
-  const headers = linhas[0].split(sep).map((h) => h.trim().toLowerCase());
-
-  const items = [];
-  for (let i = 1; i < linhas.length; i += 1) {
-    const cols = linhas[i].split(sep).map((c) => c.trim());
-    const row = {};
-    headers.forEach((h, idx) => {
-      row[h] = cols[idx] ?? '';
-    });
-    if (!row.cnp) continue;
-
-    const precoRg = parsePreco(row.preco_rg);
-    const precoRe = parsePreco(row.preco_re);
-    if (precoRg === null && precoRe === null) continue;
-
-    items.push({
-      cnp: row.cnp,
-      ...(row.nome ? { nome: row.nome } : {}),
-      ...(precoRg !== null ? { preco_rg: precoRg } : {}),
-      ...(precoRe !== null ? { preco_re: precoRe } : {}),
-      atualizado_em: new Date().toISOString(),
-    });
-  }
-  return items;
-}
-
-async function consultarSnsApi(url) {
-  if (!url) return [];
-  try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    const records = Array.isArray(json?.results) ? json.results : [];
-    console.log(`ℹ️ Portal Transparência SNS respondeu com ${records.length} registos agregados.`);
-    return [];
-  } catch (err) {
-    console.warn(`⚠️ Falha ao consultar SNS_DATASET_API_URL: ${err.message}`);
-    return [];
-  }
-}
-
-async function main() {
-  const remotoPath = path.join(process.cwd(), 'dados', 'infarmed_remoto.csv');
-  const atualizacoesCsv = parseCSVRemoto(remotoPath);
-  await consultarSnsApi(snsApiUrl);
-
-  if (atualizacoesCsv.length === 0) {
-    console.log('ℹ️ Sem atualizações remotas válidas de CNP/preço neste ciclo. A manter dados atuais no Supabase.');
-    return;
-  }
-
-  const loteSize = 200;
-  for (let i = 0; i < atualizacoesCsv.length; i += loteSize) {
-    const lote = atualizacoesCsv.slice(i, i + loteSize);
-    const { error } = await supabase.from('medicamentos').upsert(lote, { onConflict: 'cnp' });
-    if (error) {
-      throw new Error(`Erro no upsert do lote ${i / loteSize + 1}: ${error.message}`);
-    }
-  }
-
-  console.log(`✅ ${atualizacoesCsv.length} preços sincronizados no Supabase.`);
-}
-
-main().catch((err) => {
-  console.error('❌ Falha na sincronização:', err.message);
-  process.exit(1);
-});
+if (feitos === 0) throw new Error('Nenhum preço atualizado. Verifica o ficheiro.');
+console.log(`${feitos} preços atualizados.`);

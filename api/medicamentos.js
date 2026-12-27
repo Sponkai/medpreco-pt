@@ -14,6 +14,12 @@ const supabase = createClient(
  * Endpoint serverless (/api/medicamentos) para devolver a lista de medicamentos
  * no formato exato que o componente App.jsx espera consumir.
  */
+// Mostra a data mais antiga, para nunca prometer dados mais recentes do que são
+function dataMaisAntiga(linhas) {
+  const datas = linhas.map((m) => Date.parse(m.atualizado_em)).filter(Number.isFinite);
+  return datas.length ? new Date(Math.min(...datas)).toLocaleDateString('pt-PT') : null;
+}
+
 export default async function handler(req, res) {
   try {
     // Permite apenas pedidos GET
@@ -50,7 +56,9 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       medicamentos,
-      atualizadoEm: new Date().toLocaleDateString('pt-PT'),
+      atualizadoEm: dataMaisAntiga(data || []),
+      // Só é "verificado" se TODAS as linhas vierem do importador do Infarmed
+      verificado: (data || []).length > 0 && data.every((m) => m.fonte === 'infarmed'),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Erro interno no servidor.' });

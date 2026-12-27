@@ -20,10 +20,10 @@ if (!fs.existsSync(csvPath)) {
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 function parsePreco(valor) {
-  if (!valor) return 0;
+  if (!valor) return null;
   const limpo = String(valor).trim().replace('€', '').replace(/\s+/g, '').replace(',', '.');
   const num = Number(limpo);
-  return Number.isFinite(num) ? num : 0;
+  return Number.isFinite(num) ? num : null;
 }
 
 function lerCSV(ficheiro) {
@@ -43,6 +43,7 @@ function lerCSV(ficheiro) {
     });
 
     if (!obj.cnp || !obj.nome) continue;
+    if (parsePreco(obj.preco_rg) === null || parsePreco(obj.preco_re) === null) continue;
 
     registos.push({
       cnp: obj.cnp,
@@ -56,7 +57,7 @@ function lerCSV(ficheiro) {
       escalao: obj.escalao || 'Sem comparticipação',
       preco_rg: parsePreco(obj.preco_rg),
       preco_re: parsePreco(obj.preco_re),
-      lojas: [],
+      fonte: null, // dados manuais: não contam como verificados
       atualizado_em: new Date().toISOString(),
     });
   }
