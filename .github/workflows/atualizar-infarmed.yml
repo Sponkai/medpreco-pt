@@ -2,7 +2,7 @@ name: Atualizar Preços INFARMED
 
 on:
   schedule:
-    - cron: '0 6 * * 1'
+    - cron: '0 6 * * *'
   workflow_dispatch:
 
 jobs:
@@ -13,16 +13,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install @supabase/supabase-js
+      - run: npm ci
       - env:
           INFARMED_CSV_URL: ${{ secrets.INFARMED_CSV_URL }}
         run: |
-          mkdir -p dados
           if [ -n "$INFARMED_CSV_URL" ]; then
-            curl -fsSL "$INFARMED_CSV_URL" -o dados/infarmed_remoto.csv || true
+            curl -fsSL "$INFARMED_CSV_URL" -o dados/infarmed_remoto.csv
           fi
       - env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          SNS_DATASET_API_URL: ${{ secrets.SNS_DATASET_API_URL }}
         run: node scripts/sincronizar-infarmed.mjs
