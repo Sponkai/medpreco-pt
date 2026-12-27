@@ -1,27 +1,28 @@
-steps:
-  - name: Descarregar código do repositório
-    uses: actions/checkout@v4
+name: Atualizar Preços INFARMED
 
-  - name: Configurar Node.js
-    uses: actions/setup-node@v4
-    with:
-      node-version: '22'
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
 
-  - name: Instalar dependências
-    run: npm install @supabase/supabase-js
-
-  - name: Tentar obter fonte externa (opcional)
-    env:
-      INFARMED_CSV_URL: ${{ secrets.INFARMED_CSV_URL }}
-    run: |
-      mkdir -p dados
-      if [ -n "$INFARMED_CSV_URL" ]; then
-        curl -fsSL "$INFARMED_CSV_URL" -o dados/infarmed_remoto.csv || echo "Aviso: não foi possível descarregar INFARMED_CSV_URL."
-      fi
-
-  - name: Sincronizar com Supabase
-    env:
-      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      SNS_DATASET_API_URL: ${{ secrets.SNS_DATASET_API_URL }}
-    run: node scripts/sincronizar-infarmed.mjs
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install @supabase/supabase-js
+      - env:
+          INFARMED_CSV_URL: ${{ secrets.INFARMED_CSV_URL }}
+        run: |
+          mkdir -p dados
+          if [ -n "$INFARMED_CSV_URL" ]; then
+            curl -fsSL "$INFARMED_CSV_URL" -o dados/infarmed_remoto.csv || true
+          fi
+      - env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SNS_DATASET_API_URL: ${{ secrets.SNS_DATASET_API_URL }}
+        run: node scripts/sincronizar-infarmed.mjs
