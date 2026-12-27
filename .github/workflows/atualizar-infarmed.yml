@@ -1,0 +1,33 @@
+steps:
+  - name: Descarregar código do repositório
+    uses: actions/checkout@v4
+
+  - name: Configurar Node.js
+    uses: actions/setup-node@v4
+    with:
+      node-version: '20'
+
+  - name: Instalar dependências
+    run: npm install @supabase/supabase-js
+
+  - name: Descarregar ficheiro CSV oficial (se houver URL configurado)
+    env:
+      INFARMED_CSV_URL: ${{ secrets.INFARMED_CSV_URL }}
+    run: |
+      mkdir -p dados
+      if [ -n "$INFARMED_CSV_URL" ]; then
+        curl -L "$INFARMED_CSV_URL" -o dados/medicamentos.csv
+      else
+        echo "Aviso: INFARMED_CSV_URL não está configurado nos Secrets do GitHub."
+      fi
+
+  - name: Atualizar medicamentos no Supabase
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    run: |
+      if [ -f "dados/medicamentos.csv" ]; then
+        node scripts/atualizar-precos.mjs dados/medicamentos.csv
+      else
+        echo "Ficheiro dados/medicamentos.csv não encontrado. Nada para atualizar."
+      fi
