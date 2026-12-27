@@ -1,44 +1,27 @@
-name: Atualizar Preços INFARMED
+steps:
+  - name: Descarregar código do repositório
+    uses: actions/checkout@v4
 
-on:
-  schedule:
-    - cron: '0 6 * * 1'
-  workflow_dispatch:
+  - name: Configurar Node.js
+    uses: actions/setup-node@v4
+    with:
+      node-version: '22'
 
-jobs:
-  atualizar:
-    runs-on: ubuntu-latest
+  - name: Instalar dependências
+    run: npm install @supabase/supabase-js
 
-    steps:
-      - name: Descarregar código do repositório
-        uses: actions/checkout@v4
+  - name: Tentar obter fonte externa (opcional)
+    env:
+      INFARMED_CSV_URL: ${{ secrets.INFARMED_CSV_URL }}
+    run: |
+      mkdir -p dados
+      if [ -n "$INFARMED_CSV_URL" ]; then
+        curl -fsSL "$INFARMED_CSV_URL" -o dados/infarmed_remoto.csv || echo "Aviso: não foi possível descarregar INFARMED_CSV_URL."
+      fi
 
-      - name: Configurar Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Instalar dependências
-        run: npm install @supabase/supabase-js
-
-      - name: Descarregar ficheiro CSV oficial
-        env:
-          INFARMED_CSV_URL: ${{ secrets.INFARMED_CSV_URL }}
-        run: |
-          mkdir -p dados
-          if [ -n "$INFARMED_CSV_URL" ]; then
-            curl -L "$INFARMED_CSV_URL" -o dados/medicamentos.csv
-          else
-            echo "Aviso: INFARMED_CSV_URL não está configurado."
-          fi
-
-      - name: Atualizar medicamentos no Supabase
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: |
-          if [ -f "dados/medicamentos.csv" ]; then
-            node scripts/atualizar-precos.mjs dados/medicamentos.csv
-          else
-            echo "Ficheiro dados/medicamentos.csv não encontrado."
-          fi
+  - name: Sincronizar com Supabase
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      SNS_DATASET_API_URL: ${{ secrets.SNS_DATASET_API_URL }}
+    run: node scripts/sincronizar-infarmed.mjs
