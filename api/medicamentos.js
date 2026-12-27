@@ -1,9 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 
+// Limpa automaticamente barras finais ou "/rest/v1" que possam ter sido colados no SUPABASE_URL
+const rawUrl = process.env.SUPABASE_URL || '';
+const cleanUrl = rawUrl.trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
+
 // Inicializa o cliente Supabase usando as variáveis de ambiente configuradas na Vercel
 const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_ANON_KEY
+  cleanUrl,
+  (process.env.SUPABASE_ANON_KEY || '').trim()
 );
 
 /**
